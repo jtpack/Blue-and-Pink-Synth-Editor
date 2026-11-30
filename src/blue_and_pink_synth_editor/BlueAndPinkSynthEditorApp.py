@@ -1291,40 +1291,6 @@ class BlueAndPinkSynthEditorApp(App):
             self._create_nymphes_osc_child_process = True
             Logger.warning(f'Create nymphes-osc child process option was invalid. Using {self._create_nymphes_osc_child_process}')
 
-        # Editor OSC Host
-        #
-        editor_osc_host = config.get(
-            'NYMPHES_OSC',
-            'editor osc host',
-            fallback=config.get('NYMPHES_OSC', 'sender host', fallback=None)
-        )
-        if editor_osc_host is not None:
-            self._editor_osc_host = editor_osc_host
-            Logger.info(f'-- Editor OSC Host {self._editor_osc_host}')
-        else:
-            # Use localhost
-            self._editor_osc_host = "127.0.0.1"
-            Logger.warning(f'-- Editor OSC Host was missing or invalid. Using {self._editor_osc_host}')
-
-        # Editor OSC Port
-        #
-        try:
-            editor_osc_port = config.getint(
-                'NYMPHES_OSC',
-                'editor osc port',
-                fallback=config.getint('NYMPHES_OSC', 'sender port', fallback=None)
-            )
-            if editor_osc_host is not None:
-                self._editor_osc_port = editor_osc_port
-                Logger.info(f'-- Editor OSC Port {self._editor_osc_port}')
-            else:
-                self._editor_osc_port = 1236
-                Logger.warning(f'-- Editor OSC Port was missing. Using {self._editor_osc_port}')
-
-        except ValueError:
-            self._editor_osc_port = 1236
-            Logger.warning(f'-- Editor OSC Port was invalid. Using {self._editor_osc_port}')
-
         # nymphes-osc Server Host
         #
         nymphes_osc_server_host = config.get(
@@ -1429,8 +1395,6 @@ class BlueAndPinkSynthEditorApp(App):
         # OSC Communication with Nymphes-OSC App
         config['NYMPHES_OSC'] = {
             'create nymphes-osc child process': str(self._create_nymphes_osc_child_process),
-            'editor osc host': self._editor_osc_host,
-            'editor osc port': self._editor_osc_port,
             'nymphes-osc server host': self._nymphes_osc_server_host,
             'nymphes-osc server port': self._nymphes_osc_server_port
         }
@@ -1499,7 +1463,21 @@ class BlueAndPinkSynthEditorApp(App):
         on a background thread
         :return:
         """
+        if self._create_nymphes_osc_child_process:
+            # The nymphes-osc server is our child process,
+            # so communicate via localhost. We will request
+            # an available port from the OS.
+            self._editor_osc_host = '127.0.0.1'
+            self._editor_osc_port = 0
+        else:
+            # We will be connecting to a remote nymphes-osc
+            # server, so use all network interfaces. We will
+            # request an available port from the OS.
+            self._editor_osc_host = '0.0.0.0'
+            self._editor_osc_port = 0
 
+        # Create the server.
+        # The port is automatically assigned.
         self._osc_server = BlockingOSCUDPServer(
             (self._editor_osc_host, self._editor_osc_port),
             self._osc_server_dispatcher
@@ -1507,8 +1485,10 @@ class BlueAndPinkSynthEditorApp(App):
         self._osc_server_thread = threading.Thread(target=self._osc_server.serve_forever)
         self._osc_server_thread.start()
 
-        Logger.info(
-            f'Listening for OSC messages from nymphes-osc on {self._editor_osc_host} {self._editor_osc_port}')
+        # Get the actual host and port
+        self._editor_osc_host, self._editor_osc_port = self._osc_server.server_address
+
+        Logger.info(f'Listening for OSC messages from nymphes-osc on {self._editor_osc_host} {self._editor_osc_port}')
 
     def _stop_nymphes_osc_listener(self):
         """
@@ -1533,7 +1513,7 @@ class BlueAndPinkSynthEditorApp(App):
         # to send it a /register_host OSC message
         # with the port we are listening on.
         Logger.info(
-            f'Registering as client with nymphes-osc server on {self._nymphes_osc_server_host} {self._nymphes_osc_server_port}...')
+            f'Sending /register_client to {self._nymphes_osc_server_host} {self._nymphes_osc_server_port}')
 
         self.send_nymphes_osc(
             '/register_client',
@@ -1553,9 +1533,9 @@ class BlueAndPinkSynthEditorApp(App):
         msg = msg.build()
         try:
             self._osc_client.send(msg)
-            Logger.info(f'Sent to nymphes-osc: {address}, {[str(arg) for arg in args]}')
+            Logger.debug(f'Sent to nymphes-osc: {address}, {[str(arg) for arg in args]}')
         except OSError as e:
-            Logger.warning(f'Failed to send message to nymphes-osc {e}')
+            Logger.warning(f'Failed to send message to {self._nymphes_osc_server_host} {self._nymphes_osc_server_port} ( {e} )')
             self._connected_to_nymphes_osc = False
             self.nymphes_connected = False
 
@@ -1574,7 +1554,7 @@ class BlueAndPinkSynthEditorApp(App):
             host_name = str(args[0])
             port = int(args[1])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {host_name}:{port}')
+            Logger.info(f'{address} {host_name} {port}')
 
             # We are connected to nymphes_osc
             self._connected_to_nymphes_osc = True
@@ -1585,7 +1565,7 @@ class BlueAndPinkSynthEditorApp(App):
             host_name = str(args[0])
             port = int(args[1])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {host_name}:{port}')
+            Logger.info(f'{address} {host_name} {port}')
 
             # We are no longer connected to nymphes-osc
             self._connected_to_nymphes_osc = False
@@ -1594,7 +1574,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the path
             path = Path(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {path}')
+            Logger.info(f'{address} {path}')
 
         elif address == '/nymphes_midi_input_detected':
             #
@@ -1604,7 +1584,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of detected Nymphes MIDI input ports
             if port_name not in self._detected_nymphes_midi_inputs:
@@ -1619,7 +1599,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of detected Nymphes MIDI input ports
             if port_name in self._detected_nymphes_midi_inputs:
@@ -1634,7 +1614,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of detected Nymphes MIDI output ports
             if port_name not in self._detected_nymphes_midi_outputs:
@@ -1649,7 +1629,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of detected Nymphes MIDI output ports
             if port_name in self._detected_nymphes_midi_outputs:
@@ -1663,7 +1643,7 @@ class BlueAndPinkSynthEditorApp(App):
             input_port = str(args[0])
             output_port = str(args[1])
 
-            Logger.info(f'Received from nymphes-osc: {address}: input_port: {input_port}, output_port: {output_port}')
+            Logger.info(f'{address} input_port: {input_port}, output_port: {output_port}')
 
             # Get the names of the MIDI input and output ports
             self._nymphes_input_port = input_port
@@ -1681,7 +1661,7 @@ class BlueAndPinkSynthEditorApp(App):
             # nymphes_midi is no longer connected to a Nymphes synthesizer
             #
 
-            Logger.info(f'Received from nymphes-osc: {address}')
+            Logger.info(f'{address}')
 
             # Update app state
             self._nymphes_input_port = None
@@ -1707,7 +1687,7 @@ class BlueAndPinkSynthEditorApp(App):
             preset_slot_type = str(args[0])
             preset_slot_bank_and_number = str(args[1]), int(args[2])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {preset_slot_type} {preset_slot_bank_and_number[0]}{preset_slot_bank_and_number[1]}')
+            Logger.info(f'{address} {preset_slot_type} {preset_slot_bank_and_number[0]}{preset_slot_bank_and_number[1]}')
 
             # Reset the unsaved changes flag
             self._set_prop_value_on_main_thread('unsaved_preset_changes', False)
@@ -1762,7 +1742,7 @@ class BlueAndPinkSynthEditorApp(App):
             #
             filepath = Path(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {filepath}')
+            Logger.info(f'{address} {filepath}')
 
             # Update the current preset type
             self._set_prop_value_on_main_thread('curr_preset_type', 'file')
@@ -1792,7 +1772,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the path to the init preset file
             filepath = Path(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {filepath}')
+            Logger.info(f'{address} {filepath}')
 
             # Store the path
             self._curr_preset_file_path = filepath
@@ -1822,7 +1802,7 @@ class BlueAndPinkSynthEditorApp(App):
             #
             filepath = Path(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {filepath}')
+            Logger.info(f'{address} {filepath}')
 
             if filepath.name != 'init.txt':
                 # Update the current preset type
@@ -1872,7 +1852,7 @@ class BlueAndPinkSynthEditorApp(App):
             bank_name = str(args[2])
             preset_number = int(args[3])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {filepath} {preset_type} {bank_name}{preset_number}')
+            Logger.info(f'{address} {filepath} {preset_type} {bank_name}{preset_number}')
 
             # Status bar message
             msg = f'SAVED PRESET {preset_type.upper()} {bank_name}{preset_number} TO FILE {filepath.name}'
@@ -1890,7 +1870,7 @@ class BlueAndPinkSynthEditorApp(App):
             bank_name = str(args[2])
             preset_number = int(args[3])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {filepath} {preset_type} {bank_name}{preset_number}')
+            Logger.info(f'{address} {filepath} {preset_type} {bank_name}{preset_number}')
 
             # Status bar message
             msg = f'LOADED PRESET FILE {filepath.name} TO SLOT {preset_type.upper()} {bank_name}{preset_number}'
@@ -1906,7 +1886,7 @@ class BlueAndPinkSynthEditorApp(App):
             preset_slot_type = str(args[0])
             preset_slot_bank_and_number = str(args[1]), int(args[2])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {preset_slot_type} {preset_slot_bank_and_number[0]}{preset_slot_bank_and_number[1]}')
+            Logger.info(f'{address} {preset_slot_type} {preset_slot_bank_and_number[0]}{preset_slot_bank_and_number[1]}')
 
             # Reset the unsaved changes flag
             self._set_prop_value_on_main_thread('unsaved_preset_changes', False)
@@ -1941,7 +1921,7 @@ class BlueAndPinkSynthEditorApp(App):
             #
             # A full preset dump has been requested
             #
-            Logger.info(f'Received from nymphes-osc: {address}:')
+            Logger.info(f'{address}')
 
             # Status bar message
             msg = f'REQUESTED PRESET DUMP...'
@@ -1958,7 +1938,7 @@ class BlueAndPinkSynthEditorApp(App):
             bank_name = str(args[1])
             preset_number = int(args[2])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {preset_type} {bank_name}{preset_number}')
+            Logger.info(f'{address} {preset_type} {bank_name}{preset_number}')
 
             # Status bar message
             msg = f'RECEIVED {preset_type.upper()} {bank_name}{preset_number} PRESET SYSEX DUMP'
@@ -1978,7 +1958,7 @@ class BlueAndPinkSynthEditorApp(App):
             bank_name = str(args[2])
             preset_number = int(args[3])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name} {preset_type} {bank_name}{preset_number}')
+            Logger.info(f'{address} {port_name} {preset_type} {bank_name}{preset_number}')
 
             # Status bar message
             msg = f'SAVED PRESET DUMP FROM MIDI INPUT {port_name} TO SLOT {preset_type.upper()} {bank_name}{preset_number}'
@@ -2000,7 +1980,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of detected MIDI input ports
             if port_name not in self._detected_midi_inputs:
@@ -2016,7 +1996,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of detected MIDI input ports
             if port_name in self._detected_midi_inputs:
@@ -2032,7 +2012,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of connected MIDI input ports
             if port_name not in self._connected_midi_inputs:
@@ -2047,7 +2027,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of connected MIDI input ports
             if port_name in self._connected_midi_inputs:
@@ -2062,7 +2042,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of detected MIDI output ports
             if port_name not in self._detected_midi_outputs:
@@ -2078,7 +2058,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of detected MIDI output ports
             if port_name in self._detected_midi_outputs:
@@ -2094,7 +2074,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Add it to our list of connected MIDI output ports
             if port_name not in self._connected_midi_outputs:
@@ -2109,7 +2089,7 @@ class BlueAndPinkSynthEditorApp(App):
             # Get the name of the port
             port_name = str(args[0])
 
-            Logger.info(f'Received from nymphes-osc: {address}: {port_name}')
+            Logger.info(f'{address} {port_name}')
 
             # Remove it from our list of connected MIDI output ports
             if port_name in self._connected_midi_outputs:
@@ -2118,33 +2098,33 @@ class BlueAndPinkSynthEditorApp(App):
 
         elif address == '/mod_wheel':
             val = int(args[0])
-            Logger.debug(f'Received from nymphes-osc: {address}: {val}')
+            Logger.debug(f'{address} {val}')
             self._set_prop_value_on_main_thread('mod_wheel', val)
 
         elif address == '/velocity':
             val = int(args[0])
-            Logger.debug(f'Received from nymphes-osc: {address}: {val}')
+            Logger.debug(f'{address} {val}')
             self._set_prop_value_on_main_thread('velocity', val)
 
         elif address == '/aftertouch':
             val = int(args[0])
-            Logger.debug(f'Received from nymphes-osc: {address}: {val}')
+            Logger.debug(f'{address} {val}')
             self._set_prop_value_on_main_thread('aftertouch', val)
 
         elif address == '/poly_aftertouch':
             channel = int(args[0])
             val = int(args[1])
-            Logger.debug(f'Received from nymphes-osc: {address}: {channel}, {val}')
+            Logger.debug(f'{address} {channel}, {val}')
             self._set_prop_value_on_main_thread('aftertouch', val)
 
         elif address == '/sustain_pedal':
             val = bool(args[0])
-            Logger.debug(f'Received from nymphes-osc: {address}: {val}')
+            Logger.debug(f'{address} {val}')
             self._set_prop_value_on_main_thread('sustain_pedal', val)
 
         elif address == '/nymphes_midi_channel_changed':
             midi_channel = int(args[0])
-            Logger.info(f'Received from nymphes-osc: {address}: {midi_channel}')
+            Logger.info(f'{address} {midi_channel}')
 
             # Store the new MIDI channel
             self._set_prop_value_on_main_thread('nymphes_midi_channel', midi_channel)
@@ -2153,35 +2133,35 @@ class BlueAndPinkSynthEditorApp(App):
             self._save_config_file_on_main_thread(self._config_file_path)
 
         elif address == '/midi_feedback_suppression_enabled':
-            Logger.info(f'Received from nymphes-osc: {address}')
+            Logger.info(f'{address}')
 
             # Store the value
             self._set_prop_value_on_main_thread('midi_feedback_suppression_enabled', True)
 
         elif address == '/midi_feedback_suppression_disabled':
-            Logger.info(f'Received from nymphes-osc: {address}')
+            Logger.info(f'{address}')
 
             # Store the value
             self._set_prop_value_on_main_thread('midi_feedback_suppression_enabled', False)
 
         elif address == '/status':
-            Logger.info(f'Received from nymphes-osc: {address}: {args[0]}')
-            self._set_prop_value_on_main_thread('status_bar_text', f'nymphes-osc status: {args[0]}')
+            Logger.info(f'{address} {args[0]}')
+            self._set_prop_value_on_main_thread('status_bar_text', f'{args[0]}')
 
         elif address == '/error':
-            Logger.info(f'Received from nymphes-osc: {address}: {args[0]}, {args[1]}')
+            Logger.info(f'{address} {args[0]}, {args[1]}')
             self.show_error_dialog_on_main_thread(args[0], args[1])
 
         elif address == '/midi_feedback_detected':
-            Logger.info(f'Received from nymphes-osc: {address}')
+            Logger.info(f'{address}')
 
         elif address == '/osc/legato/value':
-            Logger.debug(f'Received from nymphes-osc: {address}: {args[0]}')
+            Logger.debug(f'{address} {args[0]}')
             val = int(args[0])
             self._set_prop_value_on_main_thread('osc_legato_value', val)
 
         elif address == '/osc/voice_mode/value':
-            Logger.debug(f'Received from nymphes-osc: {address}: {args[0]}')
+            Logger.debug(f'{address} {args[0]}')
 
             voice_mode = int(args[0])
 
@@ -2218,13 +2198,13 @@ class BlueAndPinkSynthEditorApp(App):
 
         elif address == '/mod_source':
             # Just log the message but don't do anything else
-            Logger.debug(f'Received from nymphes-osc: {address}: {args[0]}')
+            Logger.debug(f'{address} {args[0]}')
 
         elif address == '/heartbeat':
             # The nymphes-osc server sends this OSC message at
             # regular intervals so we know that it is still present.
             # Store the time of the most recent message.
-            Logger.debug('Received /heartbeat from nymphes-osc')
+            Logger.debug(f'{address}')
             current_time = time.monotonic()
             self._set_prop_value_on_main_thread('last_nymphes_osc_heartbeat_time', current_time)
 
@@ -2254,7 +2234,7 @@ class BlueAndPinkSynthEditorApp(App):
                     #
                     value = int(args[0])
 
-                Logger.debug(f'Received from nymphes-osc: {address}: {args[0]}')
+                Logger.debug(f'{address} {args[0]}')
 
                 # Set our property for this parameter
                 self._set_prop_value_on_main_thread(param_name.replace('.', '_'), value)
@@ -2274,7 +2254,7 @@ class BlueAndPinkSynthEditorApp(App):
             self._nymphes_osc_child_process = NymphesOscProcess(
                 server_host=self._nymphes_osc_server_host,
                 server_port=self._nymphes_osc_server_port,
-                client_host=self._editor_osc_host if self._editor_osc_host != '0.0.0.0' else '127.0.0.1',
+                client_host=self._editor_osc_host,
                 client_port=self._editor_osc_port,
                 nymphes_midi_channel=self.nymphes_midi_channel,
                 osc_log_level=logging.WARNING,
