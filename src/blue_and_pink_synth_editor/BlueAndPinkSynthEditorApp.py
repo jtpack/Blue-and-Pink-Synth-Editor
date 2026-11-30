@@ -2277,8 +2277,8 @@ class BlueAndPinkSynthEditorApp(App):
                 client_host=self._editor_osc_host if self._editor_osc_host != '0.0.0.0' else '127.0.0.1',
                 client_port=self._editor_osc_port,
                 nymphes_midi_channel=self.nymphes_midi_channel,
-                osc_log_level=logging.INFO,
-                midi_log_level=logging.INFO,
+                osc_log_level=logging.WARNING,
+                midi_log_level=logging.WARNING,
                 presets_directory_path=self._presets_directory_path
             )
 
