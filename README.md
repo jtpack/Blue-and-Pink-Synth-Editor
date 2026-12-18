@@ -142,7 +142,7 @@ On Windows, an issue with MME MIDI prevents python-rtmidi from receiving large S
 
 
 ## 6. Run Blue and Pink Synth Editor From Source Code to Make Sure it Works
-- `python -m blue_and_pink_synth_editor`
+- `bnp`
 
 
 ## 7. Compile Blue and Pink Synth Editor
