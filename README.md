@@ -103,7 +103,6 @@ Clone the nymphes-osc repository to your home directory
 
 
 ## 4. Install nymphes-osc in the virtual environment as an editable package
-- `cd ~/Blue-and-Pink-Synth-Editor`
 - macOS and Linux: `pip install -e ~/nymphes-osc`
 - Windows: On Windows you must enter the absolute path to the folder, so it will be something like this: `pip install -e C:\Users\your-username\nymphes-osc`
 
