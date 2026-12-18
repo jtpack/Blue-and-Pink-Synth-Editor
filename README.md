@@ -138,12 +138,10 @@ On Windows, an issue with MME MIDI prevents python-rtmidi from receiving large S
 
 
 ## 5. Install Blue and Pink Synth Editor in the Virtual Environment as an Editable Package
-- `cd ~/Blue-and-Pink-Synth-Editor`
 - `pip install -e .`
 
 
 ## 6. Run Blue and Pink Synth Editor From Source Code to Make Sure it Works
-- `cd ~/Blue-and-Pink-Synth-Editor`
 - `python -m blue_and_pink_synth_editor`
 
 
@@ -151,7 +149,6 @@ On Windows, an issue with MME MIDI prevents python-rtmidi from receiving large S
 Compiling Blue and Pink Synth Editor makes it easier to run, like any other app on your computer.
 
 ### macOS / Linux:
-- `cd ~/Blue-and-Pink-Synth-Editor`
 - `pyinstaller BlueAndPinkSynthEditor.spec`
 
 ### Windows: On Windows, we need to compile our own pyinstaller bootloader to prevent Windows Defender from mistakenly identifying our compiled python app as malicious software
